@@ -186,7 +186,8 @@ async function loadMenu() {
 
   } catch (error) {
     console.error(error);
-    menu.textContent = "Menu belum dapat dimuat. Periksa koneksi Supabase.";
+    menu.textContent = "Gagal memuat menu: " + error.message;
+}
   }
 }
 
