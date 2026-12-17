@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IMOM'S KITCHEN</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  background: #fff8ef;
+  color: #30251f;
+}
+
+header {
+  background: #762d1d;
+  color: white;
+  text-align: center;
+  padding: 25px 15px;
+}
+
+header h1 {
+  margin: 0;
+  font-size: 25px;
+}
+
+header p {
+  margin: 8px 0 0;
+}
+
+.container {
+  padding: 16px;
+  max-width: 850px;
+  margin: auto;
+}
+
+h2 {
+  color: #762d1d;
+}
+
+#categories {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 12px;
+}
+
+.category {
+  border: 1px solid #762d1d;
+  background: white;
+  color: #762d1d;
+  border-radius: 20px;
+  padding: 10px 15px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.category.active {
+  background: #762d1d;
+  color: white;
+}
+
+#menu {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 12px;
+}
+
+.item {
+  background: white;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 2px 8px #00000012;
+}
+
+.item img {
+  width: 100%;
+  height: 125px;
+  object-fit: cover;
+  background: #f1e6d9;
+}
+
+.item-info {
+  padding: 12px;
+}
+
+.item h3 {
+  font-size: 15px;
+  margin: 0 0 8px;
+}
+
+.price {
+  color: #a33b20;
+  font-weight: bold;
+}
+
+.empty {
+  padding: 20px;
+  text-align: center;
+}
+
+footer {
+  text-align: center;
+  padding: 25px;
+  color: #765d50;
+  font-size: 13px;
+}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>IMOM'S KITCHEN</h1>
+  <p>by Bundil's Corner</p>
+  <p>Selamat datang! Silakan pilih menu Anda.</p>
+</header>
+
+<main class="container">
+  <h2>Daftar Menu</h2>
+  <div id="categories"></div>
+  <div id="menu">
+    <p class="empty">Menu sedang disiapkan...</p>
+  </div>
+</main>
+
+<footer>
+  Terima kasih telah memesan di IMOM'S KITCHEN ❤️
+</footer>
+
+</body>
+</html>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<script>
+  const SUPABASE_URL = "https://qkfwxuyervxdmlomdawoj.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_wH6FephmD8p69vjRi_jzsw_R1teqJH3";
+const db = window.supabase.createClient(
+  SUPABASE_URL,
+  SUPABASE_ANON_KEY
+);
+
+async function loadMenu() {
+  const menu = document.getElementById("menu");
+  const categories = document.getElementById("categories");
+
+  try {
+    const { data: cats, error: e1 } = await db
+      .from("menu_categories")
+      .select("id,name")
+      .order("name");
+
+    if (e1) throw e1;
+
+    const { data: products, error: e2 } = await db
+      .from("menu_products")
+      .select("id,name,description,price,image_url,category_id,is_available,sort_order")
+      .eq("is_available", true)
+      .order("sort_order");
+
+    if (e2) throw e2;
+
+    categories.innerHTML = "";
+    menu.innerHTML = "";
+
+    const allButton = document.createElement("button");
+    allButton.className = "category active";
+    allButton.textContent = "Semua";
+    allButton.onclick = () => showProducts("all", allButton);
+    categories.appendChild(allButton);
+
+    cats.forEach(cat => {
+      const btn = document.createElement("button");
+      btn.className = "category";
+      btn.textContent = cat.name;
+      btn.onclick = () => showProducts(cat.id, btn);
+      categories.appendChild(btn);
+    });
+
+    window.products = products;
+    showProducts("all", allButton);
+
+  } catch (error) {
+    console.error(error);
+    menu.textContent = "Menu belum dapat dimuat. Periksa koneksi Supabase.";
+  }
+}
+
+function showProducts(categoryId, button) {
+  document.querySelectorAll(".category").forEach(b => {
+    b.classList.remove("active");
+  });
+  button.classList.add("active");
+
+  const menu = document.getElementById("menu");
+  const products = categoryId === "all"
+    ? window.products
+    : window.products.filter(p => p.category_id === categoryId);
+
+  menu.innerHTML = "";
+
+  if (!products.length) {
+    menu.textContent = "Belum ada menu tersedia.";
+    return;
+  }
+
+  products.forEach(p => {
+    const card = document.createElement("div");
+    card.className = "item";
+
+    if (p.image_url) {
+      const img = document.createElement("img");
+      img.src = p.image_url;
+      img.alt = p.name;
+      card.appendChild(img);
+    }
+
+    const info = document.createElement("div");
+    info.className = "item-info";
+
+    const name = document.createElement("h3");
+    name.textContent = p.name;
+
+    const price = document.createElement("div");
+    price.className = "price";
+    price.textContent = "Rp " + Number(p.price).toLocaleString("id-ID");
+
+    info.appendChild(name);
+    info.appendChild(price);
+    card.appendChild(info);
+    menu.appendChild(card);
+  });
+}
+
+loadMenu();
+</script>
+</body>
+</html>
