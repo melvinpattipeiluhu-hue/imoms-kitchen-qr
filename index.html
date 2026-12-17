@@ -182,12 +182,12 @@ async function loadMenu() {
     window.products = products;
     showProducts("all", allButton);
 
-  } catch (error) {
-    console.error(error);
-    menu.textContent = "Gagal memuat menu: " + error.message;
-}
+} catch (error) {
+  console.error("Detail error Supabase:", error);
+  menu.textContent = "GAGAL MEMUAT MENU: " +
+    (error.message || JSON.stringify(error));
   }
-}
+  }
 
 function showProducts(categoryId, button) {
   document.querySelectorAll(".category").forEach(b => {
