@@ -231,10 +231,28 @@ function showProducts(categoryId, button) {
     info.appendChild(name);
     info.appendChild(price);
     card.appendChild(info);
+    const btn = document.createElement("button");
+btn.textContent = "Tambah";
+btn.onclick = () => addToCart(p);
+card.appendChild(btn);
     menu.appendChild(card);
   });
 }
-
+const cart = [];
+  function addToCart(product) {
+  const found = cart.find(item => item.id === product.id);
+  if (found) {
+    found.qty++;
+  } else {
+    cart.push({
+      id: product.id,
+      name: product.name,
+      price: Number(product.price),
+      qty: 1
+    });
+  }
+  alert(product.name + " ditambahkan ke keranjang");
+  }
 loadMenu();
 </script>
 </body>
