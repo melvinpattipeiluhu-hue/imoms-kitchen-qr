@@ -251,7 +251,34 @@ const cart = [];
       qty: 1
     });
   }
-  alert(product.name + " ditambahkan ke keranjang");
+showCart();
+  }
+  function showCart() {
+  let box = document.getElementById("cart-box");
+
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "cart-box";
+    document.body.appendChild(box);
+  }
+
+  box.innerHTML = "<h2>Keranjang Belanja</h2>";
+
+  let total = 0;
+
+  cart.forEach(item => {
+    total += item.price * item.qty;
+
+    const row = document.createElement("p");
+    row.textContent = item.name + " x " + item.qty +
+      " = Rp " + (item.price * item.qty).toLocaleString("id-ID");
+
+    box.appendChild(row);
+  });
+
+  const sum = document.createElement("h3");
+  sum.textContent = "Total: Rp " + total.toLocaleString("id-ID");
+  box.appendChild(sum);
   }
 loadMenu();
 </script>
