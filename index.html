@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="id">
 <head>
@@ -6,9 +7,7 @@
 <title>IMOM'S KITCHEN</title>
 
 <style>
-* {
-  box-sizing: border-box;
-}
+* { box-sizing: border-box; }
 
 body {
   margin: 0;
@@ -24,14 +23,8 @@ header {
   padding: 25px 15px;
 }
 
-header h1 {
-  margin: 0;
-  font-size: 25px;
-}
-
-header p {
-  margin: 8px 0 0;
-}
+header h1 { margin: 0; font-size: 25px; }
+header p { margin: 8px 0 0; }
 
 .container {
   padding: 16px;
@@ -39,8 +32,14 @@ header p {
   margin: auto;
 }
 
-h2 {
-  color: #762d1d;
+h2 { color: #762d1d; }
+
+#table-info {
+  background: #f3e4d5;
+  padding: 12px;
+  border-radius: 10px;
+  margin-bottom: 15px;
+  font-weight: bold;
 }
 
 #categories {
@@ -76,6 +75,7 @@ h2 {
   border-radius: 12px;
   overflow: hidden;
   box-shadow: 0 2px 8px #00000012;
+  padding-bottom: 12px;
 }
 
 .item img {
@@ -85,19 +85,91 @@ h2 {
   background: #f1e6d9;
 }
 
-.item-info {
-  padding: 12px;
-}
-
-.item h3 {
-  font-size: 15px;
-  margin: 0 0 8px;
-}
+.item-info { padding: 12px; }
+.item h3 { font-size: 15px; margin: 0 0 8px; }
 
 .price {
   color: #a33b20;
   font-weight: bold;
 }
+
+button {
+  cursor: pointer;
+}
+
+.add-button {
+  margin-left: 12px;
+  background: #762d1d;
+  color: white;
+  border: 0;
+  padding: 9px 15px;
+  border-radius: 7px;
+}
+
+#cart-box, #receipt {
+  background: white;
+  padding: 16px;
+  border-radius: 12px;
+  margin-top: 22px;
+  box-shadow: 0 2px 8px #00000012;
+}
+
+.cart-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
+  border-bottom: 1px solid #eee;
+  padding: 10px 0;
+}
+
+.qty-button {
+  border: 0;
+  background: #eee;
+  padding: 6px 10px;
+  border-radius: 5px;
+}
+
+#checkout-button {
+  width: 100%;
+  padding: 14px;
+  border: 0;
+  border-radius: 8px;
+  background: #762d1d;
+  color: white;
+  font-size: 16px;
+  font-weight: bold;
+  margin-top: 15px;
+}
+
+#checkout-button:disabled {
+  opacity: .5;
+}
+
+.field {
+  margin: 14px 0;
+}
+
+.field label {
+  display: block;
+  margin-bottom: 7px;
+  font-weight: bold;
+}
+
+.field select, .field textarea {
+  width: 100%;
+  padding: 11px;
+  border: 1px solid #ccc;
+  border-radius: 7px;
+  font-size: 15px;
+}
+
+#receipt {
+  border: 2px solid #4b8b51;
+  display: none;
+}
+
+#receipt h2 { color: #34753b; }
 
 .empty {
   padding: 20px;
@@ -112,6 +184,7 @@ footer {
 }
 </style>
 </head>
+
 <body>
 
 <header>
@@ -121,11 +194,55 @@ footer {
 </header>
 
 <main class="container">
+
+  <div id="table-info">Memeriksa QR meja...</div>
+
   <h2>Daftar Menu</h2>
   <div id="categories"></div>
+
   <div id="menu">
     <p class="empty">Menu sedang disiapkan...</p>
   </div>
+
+  <div id="cart-box">
+    <h2>Keranjang Belanja</h2>
+    <p>Belum ada pesanan.</p>
+  </div>
+
+  <section id="checkout-section">
+    <h2>Checkout</h2>
+
+    <div class="field">
+      <label for="payment-method">Metode Pembayaran</label>
+      <select id="payment-method">
+        <option value="cash">Tunai / Cash</option>
+        <option value="qris">QRIS</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label for="customer-note">Catatan Pesanan (opsional)</label>
+      <textarea id="customer-note"
+        rows="3"
+        placeholder="Contoh: sambal dipisah..."></textarea>
+    </div>
+
+    <button id="checkout-button" onclick="checkout()">
+      BUAT PESANAN
+    </button>
+
+    <p id="checkout-message"></p>
+  </section>
+
+  <div id="receipt">
+    <h2>Pesanan Berhasil!</h2>
+    <p>Nomor Pesanan:</p>
+    <h1 id="receipt-number"></h1>
+    <p id="receipt-total"></p>
+    <p id="receipt-payment"></p>
+    <p>Silakan simpan nomor pesanan Anda.</p>
+  </div>
+
 </main>
 
 <footer>
@@ -135,12 +252,36 @@ footer {
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
 <script>
-  const SUPABASE_URL = "https://qkfwxuyerxdmlomdawoj.supabase.co";
-const SUPABASE_ANON_KEY = "sb_publishable_wH6FephmD8p69vjRi_jzsw_R1teqJH3";
+const SUPABASE_URL =
+  "https://qkfwxuyerxdmlomdawoj.supabase.co";
+
+const SUPABASE_ANON_KEY =
+  "sb_publishable_wH6FephmD8p69vjRi_jzsw_R1teqJH3";
+
 const db = window.supabase.createClient(
   SUPABASE_URL,
   SUPABASE_ANON_KEY
 );
+
+// Token meja berasal dari QR code
+const tableToken =
+  new URLSearchParams(window.location.search).get("token");
+
+const validToken = tableToken &&
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+  .test(tableToken);
+
+document.getElementById("table-info").textContent =
+  validToken
+    ? "QR meja terdeteksi. Silakan pilih menu."
+    : "QR meja tidak valid. Silakan pindai QR meja yang tersedia.";
+
+let products = [];
+const cart = [];
+
+function rupiah(value) {
+  return "Rp " + Number(value).toLocaleString("id-ID");
+}
 
 async function loadMenu() {
   const menu = document.getElementById("menu");
@@ -154,7 +295,7 @@ async function loadMenu() {
 
     if (e1) throw e1;
 
-    const { data: products, error: e2 } = await db
+    const { data: productData, error: e2 } = await db
       .from("menu_products")
       .select("id,name,description,price,image_url,category_id,is_available,sort_order")
       .eq("is_available", true)
@@ -162,6 +303,7 @@ async function loadMenu() {
 
     if (e2) throw e2;
 
+    products = productData || [];
     categories.innerHTML = "";
     menu.innerHTML = "";
 
@@ -171,7 +313,7 @@ async function loadMenu() {
     allButton.onclick = () => showProducts("all", allButton);
     categories.appendChild(allButton);
 
-    cats.forEach(cat => {
+    (cats || []).forEach(cat => {
       const btn = document.createElement("button");
       btn.className = "category";
       btn.textContent = cat.name;
@@ -179,35 +321,36 @@ async function loadMenu() {
       categories.appendChild(btn);
     });
 
-    window.products = products;
     showProducts("all", allButton);
 
-} catch (error) {
-  console.error("Detail error Supabase:", error);
-  menu.textContent = "GAGAL MEMUAT MENU: " +
-    (error.message || JSON.stringify(error));
+  } catch (error) {
+    console.error(error);
+    menu.textContent =
+      "Gagal memuat menu: " + error.message;
   }
-  }
+}
 
 function showProducts(categoryId, button) {
   document.querySelectorAll(".category").forEach(b => {
     b.classList.remove("active");
   });
+
   button.classList.add("active");
 
   const menu = document.getElementById("menu");
-  const products = categoryId === "all"
-    ? window.products
-    : window.products.filter(p => p.category_id === categoryId);
+
+  const filtered = categoryId === "all"
+    ? products
+    : products.filter(p => p.category_id === categoryId);
 
   menu.innerHTML = "";
 
-  if (!products.length) {
+  if (!filtered.length) {
     menu.textContent = "Belum ada menu tersedia.";
     return;
   }
 
-  products.forEach(p => {
+  filtered.forEach(p => {
     const card = document.createElement("div");
     card.className = "item";
 
@@ -226,22 +369,27 @@ function showProducts(categoryId, button) {
 
     const price = document.createElement("div");
     price.className = "price";
-    price.textContent = "Rp " + Number(p.price).toLocaleString("id-ID");
+    price.textContent = rupiah(p.price);
 
     info.appendChild(name);
     info.appendChild(price);
     card.appendChild(info);
+
     const btn = document.createElement("button");
-btn.textContent = "Tambah";
-btn.onclick = () => addToCart(p);
-card.appendChild(btn);
+    btn.className = "add-button";
+    btn.textContent = "Tambah";
+    btn.onclick = () => addToCart(p);
+
+    card.appendChild(btn);
     menu.appendChild(card);
   });
 }
-const cart = [];
-  function addToCart(product) {
+
+function addToCart(product) {
   const found = cart.find(item => item.id === product.id);
+
   if (found) {
+    if (found.qty >= 20) return;
     found.qty++;
   } else {
     cart.push({
@@ -251,36 +399,162 @@ const cart = [];
       qty: 1
     });
   }
-showCart();
-  }
-  function showCart() {
-  let box = document.getElementById("cart-box");
 
-  if (!box) {
-    box = document.createElement("div");
-    box.id = "cart-box";
-    document.body.appendChild(box);
+  showCart();
+}
+
+function changeQty(productId, amount) {
+  const index = cart.findIndex(item => item.id === productId);
+  if (index < 0) return;
+
+  cart[index].qty += amount;
+
+  if (cart[index].qty <= 0) {
+    cart.splice(index, 1);
   }
 
-  box.innerHTML = "<h2>Keranjang Belanja</h2>";
+  showCart();
+}
+
+function showCart() {
+  const box = document.getElementById("cart-box");
+  box.innerHTML = "";
+
+  const heading = document.createElement("h2");
+  heading.textContent = "Keranjang Belanja";
+  box.appendChild(heading);
 
   let total = 0;
+
+  if (!cart.length) {
+    const empty = document.createElement("p");
+    empty.textContent = "Belum ada pesanan.";
+    box.appendChild(empty);
+    return;
+  }
 
   cart.forEach(item => {
     total += item.price * item.qty;
 
-    const row = document.createElement("p");
-    row.textContent = item.name + " x " + item.qty +
-      " = Rp " + (item.price * item.qty).toLocaleString("id-ID");
+    const row = document.createElement("div");
+    row.className = "cart-row";
 
+    const details = document.createElement("div");
+    details.textContent =
+      item.name + " — " + rupiah(item.price * item.qty);
+
+    const controls = document.createElement("div");
+
+    const minus = document.createElement("button");
+    minus.className = "qty-button";
+    minus.textContent = "−";
+    minus.onclick = () => changeQty(item.id, -1);
+
+    const quantity = document.createElement("span");
+    quantity.textContent = " " + item.qty + " ";
+
+    const plus = document.createElement("button");
+    plus.className = "qty-button";
+    plus.textContent = "+";
+    plus.onclick = () => changeQty(item.id, 1);
+
+    controls.append(minus, quantity, plus);
+    row.append(details, controls);
     box.appendChild(row);
   });
 
   const sum = document.createElement("h3");
-  sum.textContent = "Total: Rp " + total.toLocaleString("id-ID");
+  sum.textContent = "Total: " + rupiah(total);
   box.appendChild(sum);
+}
+
+async function checkout() {
+  const message = document.getElementById("checkout-message");
+  const button = document.getElementById("checkout-button");
+
+  message.textContent = "";
+
+  if (!validToken) {
+    message.textContent =
+      "QR meja tidak valid. Pindai ulang QR meja.";
+    return;
   }
+
+  if (!cart.length) {
+    message.textContent =
+      "Keranjang masih kosong.";
+    return;
+  }
+
+  const paymentMethod =
+    document.getElementById("payment-method").value;
+
+  const customerNote =
+    document.getElementById("customer-note").value.trim();
+
+  const items = cart.map(item => ({
+    product_id: item.id,
+    quantity: item.qty
+  }));
+
+  button.disabled = true;
+  button.textContent = "Mengirim pesanan...";
+
+  try {
+    const { data, error } = await db.rpc(
+      "create_customer_order",
+      {
+        p_table_token: tableToken,
+        p_payment_method: paymentMethod,
+        p_items: items,
+        p_customer_note: customerNote || null
+      }
+    );
+
+    if (error) throw error;
+
+    if (!data || data.success !== true) {
+      throw new Error("Pesanan belum berhasil dibuat.");
+    }
+
+    document.getElementById("receipt-number").textContent =
+      data.order_number;
+
+    document.getElementById("receipt-total").textContent =
+      "Total: " + rupiah(data.total);
+
+    document.getElementById("receipt-payment").textContent =
+      paymentMethod === "cash"
+        ? "Pembayaran: Tunai / Cash"
+        : "Pembayaran: QRIS";
+
+    document.getElementById("receipt").style.display = "block";
+
+    cart.length = 0;
+    showCart();
+
+    document.getElementById("customer-note").value = "";
+
+    document.getElementById("checkout-section").style.display = "none";
+
+    window.scrollTo({
+      top: document.getElementById("receipt").offsetTop,
+      behavior: "smooth"
+    });
+
+  } catch (error) {
+    console.error("Checkout error:", error);
+    message.textContent =
+      "Pesanan gagal: " + error.message;
+  } finally {
+    button.disabled = false;
+    button.textContent = "BUAT PESANAN";
+  }
+}
+
+showCart();
 loadMenu();
 </script>
+
 </body>
 </html>
