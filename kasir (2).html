@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kasir - IMOM'S KITCHEN</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,sans-serif;background:#fff8ef;color:#30251f}
+header{background:#762d1d;color:#fff;text-align:center;padding:20px 14px}
+header h1{margin:0;font-size:23px}
+header p{margin:7px 0 0}
+.container{max-width:900px;margin:auto;padding:15px}
+.panel,.order{background:#fff;border-radius:12px;padding:16px;margin:14px 0;box-shadow:0 2px 8px #00000012}
+h2{color:#762d1d;margin-top:0}
+label{display:block;font-weight:bold;margin:10px 0 6px}
+input{width:100%;padding:13px;border:1px solid #ccc;border-radius:8px;font-size:18px;letter-spacing:5px}
+button{border:0;border-radius:8px;padding:11px 14px;font-weight:bold;font-size:14px;cursor:pointer}
+.primary{background:#762d1d;color:#fff}
+.secondary{background:#eee;color:#30251f}
+.success{background:#287a3b;color:#fff}
+.danger{background:#a32626;color:#fff}
+button:disabled{opacity:.5;cursor:not-allowed}
+#login-panel{max-width:440px;margin:35px auto}
+#dashboard{display:none}
+.topline{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.muted{color:#76685f;font-size:13px}
+.message{margin-top:10px;color:#a32626;white-space:pre-wrap}
+.order-head{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;border-bottom:1px solid #eee;padding-bottom:10px}
+.order-number{font-size:20px;font-weight:bold;color:#762d1d}
+.pill{display:inline-block;padding:5px 9px;border-radius:20px;background:#f3e4d5;font-size:12px;font-weight:bold}
+.order-items{padding:8px 0}
+.item-row{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid #f1eee9}
+.total{font-size:19px;font-weight:bold;text-align:right;margin:12px 0}
+.note{background:#fff8ef;padding:9px;border-radius:7px;margin:8px 0}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.empty{text-align:center;padding:30px;color:#76685f}
+#orders{margin-top:10px}
+footer{text-align:center;padding:25px;color:#765d50;font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>IMOM'S KITCHEN</h1>
+  <p>Dashboard Kasir · Bundil's Corner</p>
+</header>
+
+<main class="container">
+  <section id="login-panel" class="panel">
+    <h2>Login Kasir</h2>
+    <p class="muted">Masukkan PIN kasir 6 digit untuk membuka dashboard.</p>
+    <form id="login-form">
+      <label for="pin">PIN Kasir</label>
+      <input id="pin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="current-password" required>
+      <button class="primary" id="login-button" type="submit" style="width:100%;margin-top:14px">MASUK</button>
+    </form>
+    <p id="login-message" class="message" role="alert"></p>
+  </section>
+
+  <section id="dashboard">
+    <div class="panel topline">
+      <div>
+        <h2 style="margin-bottom:4px">Pesanan Masuk</h2>
+        <div class="muted">Daftar diperbarui otomatis setiap 8 detik.</div>
+      </div>
+      <div class="actions">
+        <button class="secondary" id="refresh-button" type="button">Muat ulang</button>
+        <button class="danger" id="logout-button" type="button">Keluar</button>
+      </div>
+    </div>
+    <p id="dashboard-message" class="message" role="alert"></p>
+    <div id="orders"><div class="panel empty">Memuat pesanan...</div></div>
+  </section>
+</main>
+
+<footer>IMOM'S KITCHEN by Bundil's Corner</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+"use strict";
+
+const SUPABASE_URL = "https://qkfwxuyerxdmlomdawoj.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_wH6FephmD8p69vjRi_jzsw_R1teqJH3";
+const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+const SESSION_KEY = "imoms_cashier_session";
+let cashierToken = sessionStorage.getItem(SESSION_KEY);
+let refreshTimer = null;
+let loadingOrders = false;
+
+const loginPanel = document.getElementById("login-panel");
+const dashboard = document.getElementById("dashboard");
+const loginMessage = document.getElementById("login-message");
+const dashboardMessage = document.getElementById("dashboard-message");
+const ordersBox = document.getElementById("orders");
+
+function rupiah(value) {
+  return "Rp " + Number(value || 0).toLocaleString("id-ID");
+}
+
+function showLogin(message) {
+  cashierToken = null;
+  sessionStorage.removeItem(SESSION_KEY);
+  if (refreshTimer) clearInterval(refreshTimer);
+  refreshTimer = null;
+  dashboard.style.display = "none";
+  loginPanel.style.display = "block";
+  loginMessage.textContent = message || "";
+  document.getElementById("pin").value = "";
+}
+
+function showDashboard() {
+  loginPanel.style.display = "none";
+  dashboard.style.display = "block";
+  loginMessage.textContent = "";
+}
+
+async function rpc(name, args) {
+  const { data, error } = await db.rpc(name, args);
+  if (error) throw error;
+  return data;
+}
+
+async function startDashboard() {
+  try {
+    const valid = await rpc("validate_cashier_session", {
+      p_token: cashierToken
+    });
+    if (valid !== true) {
+      showLogin("Sesi kasir sudah berakhir. Silakan login kembali.");
+      return;
+    }
+    showDashboard();
+    await loadOrders();
+    if (refreshTimer) clearInterval(refreshTimer);
+    refreshTimer = setInterval(loadOrders, 8000);
+  } catch (error) {
+    showLogin("Tidak dapat memeriksa sesi: " + error.message);
+  }
+}
+
+document.getElementById("login-form").addEventListener("submit", async function(event) {
+  event.preventDefault();
+  const pinInput = document.getElementById("pin");
+  const button = document.getElementById("login-button");
+  const pin = pinInput.value;
+
+  if (!/^[0-9]{6}$/.test(pin)) {
+    loginMessage.textContent = "PIN harus terdiri dari 6 angka.";
+    return;
+  }
+
+  button.disabled = true;
+  button.textContent = "Memeriksa...";
+  loginMessage.textContent = "";
+
+  try {
+    const result = await rpc("cashier_login", { p_pin: pin });
+    if (!result || result.success !== true || !result.token) {
+      throw new Error("Login gagal. Periksa PIN Anda.");
+    }
+    cashierToken = result.token;
+    sessionStorage.setItem(SESSION_KEY, cashierToken);
+    pinInput.value = "";
+    await startDashboard();
+  } catch (error) {
+    loginMessage.textContent = error.message || "Login gagal.";
+  } finally {
+    button.disabled = false;
+    button.textContent = "MASUK";
+  }
+});
+
+function addText(parent, tag, className, value) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  el.textContent = value == null ? "" : String(value);
+  parent.appendChild(el);
+  return el;
+}
+
+function renderOrders(data) {
+  ordersBox.replaceChildren();
+
+  if (!Array.isArray(data) || data.length === 0) {
+    addText(ordersBox, "div", "panel empty", "Belum ada pesanan baru atau yang sedang diproses.");
+    return;
+  }
+
+  data.forEach(order => {
+    const card = document.createElement("article");
+    card.className = "order";
+
+    const head = document.createElement("div");
+    head.className = "order-head";
+    const left = document.createElement("div");
+    addText(left, "div", "order-number", "Pesanan #" + order.order_number);
+    addText(left, "div", "muted", "Meja " + order.table_number);
+    const right = document.createElement("div");
+    addText(right, "div", "pill", String(order.status || "").toUpperCase());
+    addText(right, "div", "muted", new Date(order.created_at).toLocaleString("id-ID"));
+    head.append(left, right);
+    card.appendChild(head);
+
+    const items = document.createElement("div");
+    items.className = "order-items";
+    (Array.isArray(order.items) ? order.items : []).forEach(item => {
+      const row = document.createElement("div");
+      row.className = "item-row";
+      addText(row, "span", "", item.quantity + " × " + item.product_name);
+      addText(row, "strong", "", rupiah(item.line_total));
+      items.appendChild(row);
+      if (item.selected_options && Object.keys(item.selected_options).length) {
+        addText(items, "div", "muted", "Pilihan: " + JSON.stringify(item.selected_options));
+      }
+      if (item.item_note) addText(items, "div", "muted", "Catatan item: " + item.item_note);
+    });
+    card.appendChild(items);
+
+    if (order.customer_note) addText(card, "div", "note", "Catatan pelanggan: " + order.customer_note);
+    addText(card, "div", "muted", "Pembayaran: " + (order.payment_method === "tunai" ? "Tunai" : "QRIS"));
+    addText(card, "div", "muted", "Status pembayaran: " + order.payment_status);
+    addText(card, "div", "total", "Total: " + rupiah(order.total));
+
+    const actions = document.createElement("div");
+    actions.className = "actions";
+
+    if (order.status === "baru") {
+      const processButton = document.createElement("button");
+      processButton.className = "primary";
+      processButton.textContent = "Proses pesanan";
+      processButton.onclick = () => updateStatus(order.id, "diproses", processButton);
+      actions.appendChild(processButton);
+    }
+
+    if (order.status === "diproses") {
+      const doneButton = document.createElement("button");
+      doneButton.className = "success";
+      doneButton.textContent = "Selesaikan pesanan";
+      doneButton.onclick = () => updateStatus(order.id, "selesai", doneButton);
+      actions.appendChild(doneButton);
+    }
+
+    if (order.payment_status === "belum_dibayar" && order.status !== "dibatalkan") {
+      const paidButton = document.createElement("button");
+      paidButton.className = "success";
+      paidButton.textContent = "Konfirmasi pembayaran";
+      paidButton.onclick = () => confirmPayment(order.id, paidButton);
+      actions.appendChild(paidButton);
+    }
+
+    if (order.status === "baru" || order.status === "diproses") {
+      const cancelButton = document.createElement("button");
+      cancelButton.className = "danger";
+      cancelButton.textContent = "Batalkan";
+      cancelButton.onclick = () => {
+        if (confirm("Yakin ingin membatalkan pesanan #" + order.order_number + "?")) {
+          updateStatus(order.id, "dibatalkan", cancelButton);
+        }
+      };
+      actions.appendChild(cancelButton);
+    }
+
+    if (actions.childElementCount) card.appendChild(actions);
+    ordersBox.appendChild(card);
+  });
+}
+
+async function loadOrders() {
+  if (!cashierToken || loadingOrders) return;
+  loadingOrders = true;
+  try {
+    const data = await rpc("cashier_get_orders", { p_token: cashierToken });
+    dashboardMessage.textContent = "";
+    renderOrders(data);
+  } catch (error) {
+    dashboardMessage.textContent = "Gagal memuat pesanan: " + error.message;
+    if (/sesi kasir/i.test(error.message || "")) showLogin("Sesi kasir berakhir. Silakan login kembali.");
+  } finally {
+    loadingOrders = false;
+  }
+}
+
+async function updateStatus(orderId, newStatus, button) {
+  button.disabled = true;
+  try {
+    await rpc("cashier_update_order_status", {
+      p_token: cashierToken,
+      p_order_id: orderId,
+      p_new_status: newStatus
+    });
+    await loadOrders();
+  } catch (error) {
+    dashboardMessage.textContent = "Gagal mengubah status: " + error.message;
+    button.disabled = false;
+  }
+}
+
+async function confirmPayment(orderId, button) {
+  if (!confirm("Konfirmasi bahwa pembayaran pesanan ini sudah benar-benar diterima?")) return;
+  button.disabled = true;
+  try {
+    await rpc("cashier_confirm_payment", {
+      p_token: cashierToken,
+      p_order_id: orderId
+    });
+    await loadOrders();
+  } catch (error) {
+    dashboardMessage.textContent = "Gagal mengonfirmasi pembayaran: " + error.message;
+    button.disabled = false;
+  }
+}
+
+document.getElementById("refresh-button").addEventListener("click", loadOrders);
+
+document.getElementById("logout-button").addEventListener("click", async function() {
+  const tokenToLogout = cashierToken;
+  showLogin("Anda sudah keluar dari Dashboard Kasir.");
+  if (tokenToLogout) {
+    try {
+      await rpc("cashier_logout", { p_token: tokenToLogout });
+    } catch (error) {
+      loginMessage.textContent = "Sesi lokal dihapus. Server tidak dapat mengonfirmasi logout: " + error.message;
+    }
+  }
+});
+
+if (cashierToken) {
+  startDashboard();
+} else {
+  showLogin("");
+}
+</script>
+</body>
+</html>
