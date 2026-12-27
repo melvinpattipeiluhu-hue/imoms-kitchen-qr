@@ -240,6 +240,32 @@ footer {
     <h1 id="receipt-number"></h1>
     <p id="receipt-total"></p>
     <p id="receipt-payment"></p>
+
+    <section id="qris-payment" style="display:none; margin-top:18px; padding:15px; background:#f3fbff; border:1px solid #b8e6f2; border-radius:12px;">
+      <h3 style="margin-top:0; color:#075d75;">Pembayaran QRIS</h3>
+      <p>Silakan pindai QRIS di bawah ini melalui aplikasi bank atau dompet digital Anda.</p>
+      <img
+        id="qris-image"
+        src="qris-imom-kitchen.jpg"
+        alt="QRIS GoPay Merchant IMOM KITCHEN"
+        style="display:block; width:100%; max-width:420px; height:auto; margin:12px auto; border-radius:8px;"
+      >
+      <p style="text-align:center; margin-bottom:6px;">Nominal yang harus dibayar:</p>
+      <h2 id="qris-amount" style="text-align:center; color:#a33b20; margin-top:0;"></h2>
+      <button type="button" id="copy-amount-button" onclick="copyQrisAmount()"
+        style="width:100%; padding:12px; border:0; border-radius:8px; background:#075d75; color:white; font-weight:bold; margin-bottom:9px;">
+        SALIN NOMINAL
+      </button>
+      <a href="qris-imom-kitchen.jpg" download="QRIS-IMOM-KITCHEN.jpg"
+        style="display:block; text-align:center; text-decoration:none; width:100%; padding:12px; border-radius:8px; background:#762d1d; color:white; font-weight:bold;">
+        DOWNLOAD QRIS
+      </a>
+      <p style="font-size:13px; line-height:1.5; margin-bottom:0;">
+        QRIS ini bersifat statis. Setelah memindai, masukkan nominal pembayaran sesuai angka di atas jika aplikasi meminta nominal. Pastikan nama merchant <b>IMOM KITCHEN</b> sebelum membayar.
+        Pembayaran akan diverifikasi oleh kasir.
+      </p>
+    </section>
+
     <p>Silakan simpan nomor pesanan Anda.</p>
   </div>
 
@@ -468,6 +494,34 @@ function showCart() {
   box.appendChild(sum);
 }
 
+async function copyQrisAmount() {
+  const amountText = document.getElementById("qris-amount").textContent;
+  const numericAmount = amountText.replace(/[^0-9]/g, "");
+  const copyButton = document.getElementById("copy-amount-button");
+
+  if (!numericAmount) return;
+
+  try {
+    await navigator.clipboard.writeText(numericAmount);
+    copyButton.textContent = "NOMINAL TERSALIN";
+  } catch (error) {
+    // Fallback untuk browser yang tidak mengizinkan Clipboard API.
+    const tempInput = document.createElement("textarea");
+    tempInput.value = numericAmount;
+    tempInput.style.position = "fixed";
+    tempInput.style.opacity = "0";
+    document.body.appendChild(tempInput);
+    tempInput.select();
+    const copied = document.execCommand("copy");
+    tempInput.remove();
+    copyButton.textContent = copied ? "NOMINAL TERSALIN" : "GAGAL MENYALIN";
+  }
+
+  setTimeout(() => {
+    copyButton.textContent = "SALIN NOMINAL";
+  }, 2500);
+}
+
 async function checkout() {
   const message = document.getElementById("checkout-message");
   const button = document.getElementById("checkout-button");
@@ -527,6 +581,14 @@ async function checkout() {
       paymentMethod === "cash"
         ? "Pembayaran: Tunai / Cash"
         : "Pembayaran: QRIS";
+
+    const qrisSection = document.getElementById("qris-payment");
+    if (paymentMethod === "qris") {
+      document.getElementById("qris-amount").textContent = rupiah(data.total);
+      qrisSection.style.display = "block";
+    } else {
+      qrisSection.style.display = "none";
+    }
 
     document.getElementById("receipt").style.display = "block";
 
