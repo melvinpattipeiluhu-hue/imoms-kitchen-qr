@@ -353,17 +353,30 @@ async function updateStatus(orderId, newStatus, button) {
 }
 
 async function confirmPayment(orderId, button) {
-  if (!confirm("Konfirmasi bahwa pembayaran pesanan ini sudah benar-benar diterima?")) return;
+  if (!confirm("Pastikan pembayaran pesanan ini sudah benar-benar diterima. Lanjutkan konfirmasi?")) return;
   button.disabled = true;
+  button.textContent = "Memproses...";
+  dashboardMessage.style.color = "#a32626";
+  dashboardMessage.textContent = "Memeriksa dan menyimpan status pembayaran...";
   try {
-    await rpc("cashier_confirm_payment", {
+    const result = await rpc("cashier_confirm_payment", {
       p_token: cashierToken,
       p_order_id: orderId
     });
+    if (!result || result.success !== true || result.payment_status !== "lunas") {
+      throw new Error(result && result.message ? result.message : "Server belum mengonfirmasi status LUNAS.");
+    }
+    dashboardMessage.style.color = "#287a3b";
+    dashboardMessage.textContent = "Pembayaran pesanan #" + result.order_number + " berhasil dikonfirmasi LUNAS.";
     await loadOrders();
+    if (document.getElementById("history-panel").classList.contains("active")) {
+      await loadHistory();
+    }
   } catch (error) {
-    dashboardMessage.textContent = "Gagal mengonfirmasi pembayaran: " + error.message;
+    dashboardMessage.style.color = "#a32626";
+    dashboardMessage.textContent = "Gagal mengonfirmasi pembayaran: " + (error.message || "Kesalahan tidak diketahui.");
     button.disabled = false;
+    button.textContent = "Konfirmasi pembayaran";
   }
 }
 
@@ -503,14 +516,27 @@ function renderHistoryForSelectedDate() {
       paidButton.addEventListener("click", async () => {
         if (!confirm("Pastikan pembayaran pesanan #" + order.order_number + " sudah benar-benar diterima. Lanjutkan konfirmasi?")) return;
         paidButton.disabled = true;
+        paidButton.textContent = "Memproses...";
+        const historyMessage = document.getElementById("history-message");
+        historyMessage.style.color = "#a32626";
+        historyMessage.textContent = "Memeriksa dan menyimpan status pembayaran...";
         try {
-          await rpc("cashier_confirm_payment", {p_token: cashierToken, p_order_id: order.id});
+          const result = await rpc("cashier_confirm_payment", {
+            p_token: cashierToken,
+            p_order_id: order.id
+          });
+          if (!result || result.success !== true || result.payment_status !== "lunas") {
+            throw new Error(result && result.message ? result.message : "Server belum mengonfirmasi status LUNAS.");
+          }
+          historyMessage.style.color = "#287a3b";
+          historyMessage.textContent = "Pembayaran pesanan #" + result.order_number + " berhasil dikonfirmasi LUNAS.";
           await loadOrders();
           await loadHistory();
         } catch (error) {
-          document.getElementById("history-message").textContent =
-            "Gagal mengonfirmasi pembayaran: " + error.message;
+          historyMessage.style.color = "#a32626";
+          historyMessage.textContent = "Gagal mengonfirmasi pembayaran: " + (error.message || "Kesalahan tidak diketahui.");
           paidButton.disabled = false;
+          paidButton.textContent = "Konfirmasi pembayaran";
         }
       });
       actions.appendChild(paidButton);
