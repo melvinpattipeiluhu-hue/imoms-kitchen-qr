@@ -21,6 +21,12 @@ button{border:0;border-radius:8px;padding:11px 14px;font-weight:bold;font-size:1
 .success{background:#287a3b;color:#fff}
 .danger{background:#a32626;color:#fff}
 button:disabled{opacity:.5;cursor:not-allowed}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+.tab-active{background:#762d1d;color:#fff}
+.tab-panel{display:none}
+.tab-panel.active{display:block}
+.form-grid{display:grid;grid-template-columns:1fr;gap:8px;max-width:440px}
+.form-grid input{letter-spacing:3px}
 #login-panel{max-width:440px;margin:35px auto}
 #dashboard{display:none}
 .topline{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
@@ -69,7 +75,32 @@ footer{text-align:center;padding:25px;color:#765d50;font-size:12px}
       </div>
     </div>
     <p id="dashboard-message" class="message" role="alert"></p>
-    <div id="orders"><div class="panel empty">Memuat pesanan...</div></div>
+    <nav class="tabs" aria-label="Menu kasir">
+      <button class="secondary tab-active" type="button" data-tab="active">Pesanan Masuk</button>
+      <button class="secondary" type="button" data-tab="history">Riwayat 7 Hari</button>
+      <button class="secondary" type="button" data-tab="pin">Ganti PIN</button>
+    </nav>
+    <section id="active-panel" class="tab-panel active"><div id="orders"><div class="panel empty">Memuat pesanan...</div></div></section>
+    <section id="history-panel" class="tab-panel">
+      <div class="panel">
+        <div class="topline"><div><h2>Riwayat Transaksi</h2><div class="muted">Semua status pesanan dalam 7 hari terakhir.</div></div><button class="secondary" id="history-refresh" type="button">Muat ulang</button></div>
+        <p id="history-message" class="message" role="alert"></p>
+        <div id="history-summary" class="muted"></div>
+        <div id="history-orders"><div class="empty">Buka tab ini untuk memuat riwayat.</div></div>
+      </div>
+    </section>
+    <section id="pin-panel" class="tab-panel">
+      <div class="panel"><h2>Ganti PIN Kasir</h2>
+        <p class="muted">PIN harus terdiri dari 6 angka. Setelah berhasil, gunakan PIN baru saat login berikutnya.</p>
+        <form id="change-pin-form" class="form-grid">
+          <label for="current-pin">PIN saat ini</label><input id="current-pin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="current-password" required>
+          <label for="new-pin">PIN baru</label><input id="new-pin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="new-password" required>
+          <label for="confirm-pin">Ulangi PIN baru</label><input id="confirm-pin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="new-password" required>
+          <button class="primary" id="change-pin-button" type="submit">SIMPAN PIN BARU</button>
+        </form>
+        <p id="pin-message" class="message" role="status"></p>
+      </div>
+    </section>
   </section>
 </main>
 
@@ -310,6 +341,100 @@ async function confirmPayment(orderId, button) {
     button.disabled = false;
   }
 }
+
+// Navigasi tab dashboard
+const tabButtons = Array.from(document.querySelectorAll("[data-tab]"));
+function openTab(name) {
+  tabButtons.forEach(button => {
+    const selected = button.dataset.tab === name;
+    button.classList.toggle("tab-active", selected);
+    button.setAttribute("aria-selected", selected ? "true" : "false");
+  });
+  ["active", "history", "pin"].forEach(tab => {
+    document.getElementById(tab + "-panel").classList.toggle("active", tab === name);
+  });
+  if (name === "history") loadHistory();
+}
+tabButtons.forEach(button => button.addEventListener("click", () => openTab(button.dataset.tab)));
+
+// Riwayat memerlukan RPC aman cashier_get_history di database.
+let loadingHistory = false;
+async function loadHistory() {
+  if (!cashierToken || loadingHistory) return;
+  loadingHistory = true;
+  const box = document.getElementById("history-orders");
+  const message = document.getElementById("history-message");
+  message.textContent = "";
+  box.replaceChildren();
+  addText(box, "div", "empty", "Memuat riwayat transaksi...");
+  try {
+    const data = await rpc("cashier_get_history", { p_token: cashierToken, p_days: 7 });
+    if (!Array.isArray(data)) throw new Error("Format data riwayat tidak sesuai.");
+    box.replaceChildren();
+    let paidTotal = 0;
+    data.forEach(order => {
+      if (order.payment_status === "lunas") paidTotal += Number(order.total || 0);
+      const card = document.createElement("article");
+      card.className = "order";
+      const head = document.createElement("div"); head.className = "order-head";
+      const left = document.createElement("div");
+      addText(left, "div", "order-number", "Pesanan #" + order.order_number);
+      addText(left, "div", "muted", "Meja " + (order.table_number ?? "-"));
+      const right = document.createElement("div");
+      addText(right, "div", "pill", String(order.status || "-").toUpperCase());
+      addText(right, "div", "muted", order.created_at ? new Date(order.created_at).toLocaleString("id-ID") : "");
+      head.append(left, right); card.appendChild(head);
+      (Array.isArray(order.items) ? order.items : []).forEach(item => {
+        const row = document.createElement("div"); row.className = "item-row";
+        addText(row, "span", "", (item.quantity || 0) + " × " + (item.product_name || "Item"));
+        addText(row, "strong", "", rupiah(item.line_total)); card.appendChild(row);
+      });
+      addText(card, "div", "muted", "Pembayaran: " + (order.payment_method === "tunai" ? "Tunai" : "QRIS") + " · " + (order.payment_status || "-"));
+      addText(card, "div", "total", "Total: " + rupiah(order.total));
+      box.appendChild(card);
+    });
+    if (!data.length) addText(box, "div", "empty", "Belum ada transaksi dalam 7 hari terakhir.");
+    document.getElementById("history-summary").textContent = "Jumlah transaksi: " + data.length + " · Total transaksi lunas: " + rupiah(paidTotal);
+  } catch (error) {
+    box.replaceChildren();
+    addText(box, "div", "empty", "Riwayat belum dapat dimuat.");
+    message.textContent = "Fungsi riwayat database belum tersedia atau gagal dijalankan: " + error.message;
+  } finally {
+    loadingHistory = false;
+  }
+}
+document.getElementById("history-refresh").addEventListener("click", loadHistory);
+
+// Ganti PIN menggunakan RPC yang sudah ada di database.
+document.getElementById("change-pin-form").addEventListener("submit", async function(event) {
+  event.preventDefault();
+  const currentPin = document.getElementById("current-pin").value;
+  const newPin = document.getElementById("new-pin").value;
+  const confirmPin = document.getElementById("confirm-pin").value;
+  const button = document.getElementById("change-pin-button");
+  const message = document.getElementById("pin-message");
+  message.textContent = "";
+  if (![currentPin, newPin, confirmPin].every(value => /^[0-9]{6}$/.test(value))) {
+    message.textContent = "Semua PIN harus terdiri dari 6 angka."; return;
+  }
+  if (newPin !== confirmPin) { message.textContent = "PIN baru dan ulangi PIN baru tidak sama."; return; }
+  if (newPin === currentPin) { message.textContent = "PIN baru harus berbeda dari PIN saat ini."; return; }
+  button.disabled = true; button.textContent = "Menyimpan...";
+  try {
+    const result = await rpc("cashier_change_pin", {
+      p_token: cashierToken, p_current_pin: currentPin, p_new_pin: newPin
+    });
+    if (!result || result.success !== true) throw new Error(result && result.message ? result.message : "PIN tidak berhasil diubah.");
+    this.reset();
+    message.style.color = "#287a3b";
+    message.textContent = result.message || "PIN berhasil diubah.";
+  } catch (error) {
+    message.style.color = "#a32626";
+    message.textContent = "Gagal mengganti PIN: " + error.message;
+  } finally {
+    button.disabled = false; button.textContent = "SIMPAN PIN BARU";
+  }
+});
 
 document.getElementById("refresh-button").addEventListener("click", loadOrders);
 
