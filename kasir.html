@@ -43,6 +43,19 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .empty{text-align:center;padding:30px;color:#76685f}
 #orders{margin-top:10px}
 footer{text-align:center;padding:25px;color:#765d50;font-size:12px}
+
+.calendar-panel{margin:16px 0;padding:13px;background:#fff8ef;border:1px solid #f0e2d5;border-radius:12px}
+.calendar-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+.calendar-head strong{font-size:16px;color:#762d1d;text-transform:capitalize}
+.calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;text-align:center}
+.calendar-weekdays{font-size:12px;font-weight:bold;color:#76685f;margin-bottom:6px}
+.calendar-day{min-height:42px;padding:5px 2px;border:1px solid #eadfd6;border-radius:8px;background:#fff;color:#30251f;font-size:13px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.calendar-day:disabled{opacity:.3;cursor:default}
+.calendar-day.selected{background:#762d1d;color:#fff;border-color:#762d1d}
+.calendar-day.today:not(.selected){border:2px solid #287a3b}
+.calendar-day .day-count{font-size:9px;line-height:1.1;opacity:.85}
+.calendar-help{margin-top:10px;font-size:12px}
+@media(max-width:420px){.calendar-grid{gap:3px}.calendar-day{min-height:38px;font-size:12px;padding:3px 1px}}
 </style>
 </head>
 <body>
@@ -77,16 +90,28 @@ footer{text-align:center;padding:25px;color:#765d50;font-size:12px}
     <p id="dashboard-message" class="message" role="alert"></p>
     <nav class="tabs" aria-label="Menu kasir">
       <button class="secondary tab-active" type="button" data-tab="active">Pesanan Masuk</button>
-      <button class="secondary" type="button" data-tab="history">Riwayat 7 Hari</button>
+      <button class="secondary" type="button" data-tab="history">Riwayat Hari Ini</button>
       <button class="secondary" type="button" data-tab="pin">Ganti PIN</button>
     </nav>
     <section id="active-panel" class="tab-panel active"><div id="orders"><div class="panel empty">Memuat pesanan...</div></div></section>
     <section id="history-panel" class="tab-panel">
       <div class="panel">
-        <div class="topline"><div><h2>Riwayat Transaksi</h2><div class="muted">Semua status pesanan dalam 7 hari terakhir.</div></div><button class="secondary" id="history-refresh" type="button">Muat ulang</button></div>
+        <div class="topline"><div><h2 id="history-title">Riwayat Hari Ini</h2><div class="muted">Transaksi hari ini dan kalender riwayat 3 bulan terakhir.</div></div><button class="secondary" id="history-refresh" type="button">Muat ulang</button></div>
         <p id="history-message" class="message" role="alert"></p>
         <div id="history-summary" class="muted"></div>
-        <div id="history-orders"><div class="empty">Buka tab ini untuk memuat riwayat.</div></div>
+        <div class="calendar-panel">
+          <div class="calendar-head">
+            <button class="secondary" id="month-prev" type="button" aria-label="Bulan sebelumnya">‹</button>
+            <strong id="calendar-month-label"></strong>
+            <button class="secondary" id="month-next" type="button" aria-label="Bulan berikutnya">›</button>
+          </div>
+          <div class="calendar-grid calendar-weekdays">
+            <span>Min</span><span>Sen</span><span>Sel</span><span>Rab</span><span>Kam</span><span>Jum</span><span>Sab</span>
+          </div>
+          <div id="history-calendar" class="calendar-grid"></div>
+          <div class="muted calendar-help">Pilih tanggal untuk melihat transaksi pada hari tersebut. Kalender mencakup bulan ini dan dua bulan sebelumnya.</div>
+        </div>
+        <div id="history-orders"><div class="empty">Memuat riwayat transaksi...</div></div>
       </div>
     </section>
     <section id="pin-panel" class="tab-panel">
@@ -272,7 +297,7 @@ function renderOrders(data) {
       actions.appendChild(doneButton);
     }
 
-    if (order.payment_status === "belum_dibayar" && order.status !== "dibatalkan") {
+    if (order.status === "selesai" && order.payment_status === "belum_dibayar") {
       const paidButton = document.createElement("button");
       paidButton.className = "success";
       paidButton.textContent = "Konfirmasi pembayaran";
@@ -357,8 +382,143 @@ function openTab(name) {
 }
 tabButtons.forEach(button => button.addEventListener("click", () => openTab(button.dataset.tab)));
 
-// Riwayat memerlukan RPC aman cashier_get_history di database.
+// Riwayat hari ini dan kalender tiga bulan (bulan ini + dua bulan sebelumnya).
 let loadingHistory = false;
+let historyData = [];
+let selectedHistoryDate = localDateKey(new Date());
+let calendarMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+
+function localDateKey(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+function orderDateKey(order) {
+  const date = new Date(order.created_at);
+  return Number.isNaN(date.getTime()) ? "" : localDateKey(date);
+}
+function monthKey(date) {
+  return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}`;
+}
+function monthBounds() {
+  const now = new Date();
+  return {
+    min: new Date(now.getFullYear(), now.getMonth()-2, 1),
+    max: new Date(now.getFullYear(), now.getMonth(), 1)
+  };
+}
+function renderCalendar() {
+  const box = document.getElementById("history-calendar");
+  box.replaceChildren();
+  const now = new Date();
+  const bounds = monthBounds();
+  const minKey = monthKey(bounds.min), maxKey = monthKey(bounds.max);
+  const shownKey = monthKey(calendarMonth);
+  document.getElementById("calendar-month-label").textContent =
+    calendarMonth.toLocaleDateString("id-ID", {month:"long", year:"numeric"});
+  document.getElementById("month-prev").disabled = shownKey <= minKey;
+  document.getElementById("month-next").disabled = shownKey >= maxKey;
+
+  const firstDay = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), 1);
+  const daysInMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth()+1, 0).getDate();
+  for (let blank=0; blank<firstDay.getDay(); blank++) {
+    const spacer = document.createElement("span");
+    box.appendChild(spacer);
+  }
+  for (let day=1; day<=daysInMonth; day++) {
+    const date = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), day);
+    const key = localDateKey(date);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "calendar-day";
+    if (key === selectedHistoryDate) button.classList.add("selected");
+    if (key === localDateKey(now)) button.classList.add("today");
+    const count = historyData.filter(order => orderDateKey(order) === key).length;
+    const number = document.createElement("span");
+    number.textContent = String(day);
+    button.appendChild(number);
+    if (count) {
+      const countEl = document.createElement("span");
+      countEl.className = "day-count";
+      countEl.textContent = `${count} pesanan`;
+      button.appendChild(countEl);
+    }
+    // Tanggal mendatang tidak dapat dipilih.
+    button.disabled = date > new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    button.addEventListener("click", () => {
+      selectedHistoryDate = key;
+      renderCalendar();
+      renderHistoryForSelectedDate();
+    });
+    box.appendChild(button);
+  }
+}
+function renderHistoryForSelectedDate() {
+  const box = document.getElementById("history-orders");
+  box.replaceChildren();
+  const selected = historyData.filter(order => orderDateKey(order) === selectedHistoryDate);
+  const paidTotal = selected.reduce((sum, order) =>
+    sum + (order.payment_status === "lunas" ? Number(order.total || 0) : 0), 0);
+  const dateLabel = new Date(selectedHistoryDate + "T00:00:00").toLocaleDateString("id-ID", {
+    weekday:"long", day:"numeric", month:"long", year:"numeric"
+  });
+  document.getElementById("history-title").textContent =
+    selectedHistoryDate === localDateKey(new Date()) ? "Riwayat Hari Ini" : "Riwayat " + dateLabel;
+  document.getElementById("history-summary").textContent =
+    `${dateLabel} · Jumlah transaksi: ${selected.length} · Total transaksi lunas: ${rupiah(paidTotal)}`;
+
+  if (!selected.length) {
+    addText(box, "div", "empty", "Belum ada transaksi pada tanggal ini.");
+    return;
+  }
+  selected.sort((a,b) => new Date(b.created_at) - new Date(a.created_at));
+  selected.forEach(order => {
+    const card = document.createElement("article");
+    card.className = "order";
+    const head = document.createElement("div"); head.className = "order-head";
+    const left = document.createElement("div");
+    addText(left, "div", "order-number", "Pesanan #" + order.order_number);
+    addText(left, "div", "muted", "Meja " + (order.table_number ?? "-"));
+    const right = document.createElement("div");
+    addText(right, "div", "pill", String(order.status || "-").toUpperCase());
+    addText(right, "div", "muted", order.created_at ? new Date(order.created_at).toLocaleString("id-ID") : "");
+    head.append(left, right); card.appendChild(head);
+
+    (Array.isArray(order.items) ? order.items : []).forEach(item => {
+      const row = document.createElement("div"); row.className = "item-row";
+      addText(row, "span", "", (item.quantity || 0) + " × " + (item.product_name || "Item"));
+      addText(row, "strong", "", rupiah(item.line_total)); card.appendChild(row);
+    });
+    addText(card, "div", "muted", "Pembayaran: " +
+      (order.payment_method === "tunai" || order.payment_method === "cash" ? "Tunai" : "QRIS") +
+      " · Status pembayaran: " + (order.payment_status || "-"));
+    addText(card, "div", "total", "Total: " + rupiah(order.total));
+
+    if (order.status === "selesai" && order.payment_status === "belum_dibayar") {
+      const actions = document.createElement("div"); actions.className = "actions";
+      const paidButton = document.createElement("button");
+      paidButton.className = "success";
+      paidButton.textContent = "Konfirmasi pembayaran";
+      paidButton.addEventListener("click", async () => {
+        if (!confirm("Pastikan pembayaran pesanan #" + order.order_number + " sudah benar-benar diterima. Lanjutkan konfirmasi?")) return;
+        paidButton.disabled = true;
+        try {
+          await rpc("cashier_confirm_payment", {p_token: cashierToken, p_order_id: order.id});
+          await loadOrders();
+          await loadHistory();
+        } catch (error) {
+          document.getElementById("history-message").textContent =
+            "Gagal mengonfirmasi pembayaran: " + error.message;
+          paidButton.disabled = false;
+        }
+      });
+      actions.appendChild(paidButton);
+      card.appendChild(actions);
+    }
+    box.appendChild(card);
+  });
+}
 async function loadHistory() {
   if (!cashierToken || loadingHistory) return;
   loadingHistory = true;
@@ -368,42 +528,44 @@ async function loadHistory() {
   box.replaceChildren();
   addText(box, "div", "empty", "Memuat riwayat transaksi...");
   try {
-    const data = await rpc("cashier_get_history", { p_token: cashierToken, p_days: 7 });
+    // 93 hari mencakup awal bulan dua bulan lalu sampai hari ini.
+    const data = await rpc("cashier_get_history", {p_token: cashierToken, p_days: 93});
     if (!Array.isArray(data)) throw new Error("Format data riwayat tidak sesuai.");
-    box.replaceChildren();
-    let paidTotal = 0;
-    data.forEach(order => {
-      if (order.payment_status === "lunas") paidTotal += Number(order.total || 0);
-      const card = document.createElement("article");
-      card.className = "order";
-      const head = document.createElement("div"); head.className = "order-head";
-      const left = document.createElement("div");
-      addText(left, "div", "order-number", "Pesanan #" + order.order_number);
-      addText(left, "div", "muted", "Meja " + (order.table_number ?? "-"));
-      const right = document.createElement("div");
-      addText(right, "div", "pill", String(order.status || "-").toUpperCase());
-      addText(right, "div", "muted", order.created_at ? new Date(order.created_at).toLocaleString("id-ID") : "");
-      head.append(left, right); card.appendChild(head);
-      (Array.isArray(order.items) ? order.items : []).forEach(item => {
-        const row = document.createElement("div"); row.className = "item-row";
-        addText(row, "span", "", (item.quantity || 0) + " × " + (item.product_name || "Item"));
-        addText(row, "strong", "", rupiah(item.line_total)); card.appendChild(row);
-      });
-      addText(card, "div", "muted", "Pembayaran: " + (order.payment_method === "tunai" ? "Tunai" : "QRIS") + " · " + (order.payment_status || "-"));
-      addText(card, "div", "total", "Total: " + rupiah(order.total));
-      box.appendChild(card);
+    historyData = data;
+    const bounds = monthBounds();
+    const minDate = localDateKey(bounds.min);
+    const todayKey = localDateKey(new Date());
+    historyData = historyData.filter(order => {
+      const key = orderDateKey(order);
+      return key >= minDate && key <= todayKey;
     });
-    if (!data.length) addText(box, "div", "empty", "Belum ada transaksi dalam 7 hari terakhir.");
-    document.getElementById("history-summary").textContent = "Jumlah transaksi: " + data.length + " · Total transaksi lunas: " + rupiah(paidTotal);
+    // Default to today, except if a selected date is outside the permitted window.
+    if (selectedHistoryDate < minDate || selectedHistoryDate > todayKey) {
+      selectedHistoryDate = todayKey;
+    }
+    calendarMonth = new Date(
+      Number(selectedHistoryDate.slice(0,4)),
+      Number(selectedHistoryDate.slice(5,7))-1, 1
+    );
+    renderCalendar();
+    renderHistoryForSelectedDate();
   } catch (error) {
     box.replaceChildren();
     addText(box, "div", "empty", "Riwayat belum dapat dimuat.");
-    message.textContent = "Fungsi riwayat database belum tersedia atau gagal dijalankan: " + error.message;
+    message.textContent = "Gagal memuat riwayat: " + error.message;
   } finally {
     loadingHistory = false;
   }
 }
 document.getElementById("history-refresh").addEventListener("click", loadHistory);
+document.getElementById("month-prev").addEventListener("click", () => {
+  calendarMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth()-1, 1);
+  renderCalendar();
+});
+document.getElementById("month-next").addEventListener("click", () => {
+  calendarMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth()+1, 1);
+  renderCalendar();
+});
 
 // Ganti PIN menggunakan RPC yang sudah ada di database.
 document.getElementById("change-pin-form").addEventListener("submit", async function(event) {
