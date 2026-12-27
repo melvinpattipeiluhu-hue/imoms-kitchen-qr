@@ -293,13 +293,29 @@ const db = window.supabase.createClient(
 const tableToken =
   new URLSearchParams(window.location.search).get("token");
 
-const validToken = tableToken &&
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-  .test(tableToken);
+// Pemetaan token QR ke nomor meja
+const tableTokens = {
+  "7b5714f0-df4c-4099-b82e-8610a79339b6": 1,
+  "1dfcf533-06bb-4eef-940c-972224f8f4c7": 2,
+  "da0536de-db33-4300-9984-56d46575e0c5": 3,
+  "55ad9525-4d6e-4493-abe5-760a01cc5d05": 4,
+  "1fba8598-1d05-4dd3-964e-9b9ee3431bff": 5,
+  "804a5813-3f39-43f8-bef3-8e5531a30a91": 6,
+  "cfe4ad68-a469-4719-8905-4bf5bff1fb9e": 7,
+  "365a1acd-f509-47a7-811e-1d188de84f7f": 8,
+  "c63d5b14-8b5d-48a9-ab63-ad9850f4628a": 9,
+  "1b3baeb7-0cc7-4da8-9c90-dae661cacf5e": 10
+};
+
+const tableNumber = tableToken
+  ? tableTokens[tableToken.toLowerCase()]
+  : undefined;
+
+const validToken = Number.isInteger(tableNumber);
 
 document.getElementById("table-info").textContent =
   validToken
-    ? "QR meja terdeteksi. Silakan pilih menu."
+    ? `QR Meja ${tableNumber} terdeteksi. Silakan pilih menu.`
     : "QR meja tidak valid. Silakan pindai QR meja yang tersedia.";
 
 let products = [];
