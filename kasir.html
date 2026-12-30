@@ -110,7 +110,7 @@ footer{text-align:center;padding:25px;color:#765d50;font-size:12px}
             <button class="success" id="export-3m-xlsx" type="button">Excel 3 bulan</button>
             <button class="primary" id="export-3m-pdf" type="button">PDF 3 bulan</button>
           </div>
-          <div class="muted" style="margin-top:8px">Hanya transaksi berstatus LUNAS yang dimasukkan. Laporan memakai tanggal pemesanan karena data tanggal pembayaran (paid_at) belum tersedia pada data riwayat yang dikirim ke halaman kasir.</div>
+          <div class="muted" style="margin-top:8px">Hanya transaksi berstatus LUNAS yang dimasukkan. Tanggal laporan mengikuti waktu pembayaran (paid_at) jika tersedia; waktu pemesanan tetap ditampilkan terpisah. Harga satuan diambil dari data unit_price.</div>
           <p id="report-message" class="message" role="status"></p>
         </div>
         <div id="history-summary" class="muted"></div>
@@ -604,7 +604,8 @@ async function loadHistory() {
 
 // Laporan transaksi lunas: satu baris untuk setiap item menu.
 function reportDateKey(order) {
-  const date = new Date(order.created_at);
+  // Tanggal pendapatan mengikuti tanggal pembayaran, bukan tanggal order dibuat.
+  const date = new Date(order.paid_at || order.created_at);
   return Number.isNaN(date.getTime()) ? "" : localDateKey(date);
 }
 function getPaidReportOrders(startKey, endKey) {
@@ -628,11 +629,14 @@ function reportRows(orders) {
         Meja: order.table_number ?? "-",
         Menu: item.product_name || "Item",
         Qty: qty,
-        "Harga Satuan": qty ? Math.round(subtotal / qty) : 0,
+        "Harga Satuan": Number(item.unit_price ?? (qty ? Math.round(subtotal / qty) : 0)),
         Subtotal: subtotal,
+        "Pilihan Menu": item.selected_options ? JSON.stringify(item.selected_options) : "",
+        "Catatan Item": item.item_note || "",
         "Total Pesanan": Number(order.total || 0),
         "Metode Pembayaran": (order.payment_method === "tunai" || order.payment_method === "cash") ? "Tunai" : "QRIS",
-        "Status Pembayaran": String(order.payment_status || "").toUpperCase()
+        "Status Pembayaran": String(order.payment_status || "").toUpperCase(),
+        "Waktu Pembayaran": order.paid_at ? new Date(order.paid_at).toLocaleString("id-ID") : ""
       });
     });
   });
