@@ -608,8 +608,8 @@ function reportDateKey(order) {
   const date = new Date(order.paid_at || order.created_at);
   return Number.isNaN(date.getTime()) ? "" : localDateKey(date);
 }
-function getPaidReportOrders(startKey, endKey) {
-  return historyData.filter(order => {
+function getPaidReportOrders(startKey, endKey, sourceData = historyData) {
+  return sourceData.filter(order => {
     const key = reportDateKey(order);
     return String(order.payment_status || "").toLowerCase() === "lunas" &&
       key >= startKey && key <= endKey;
@@ -663,9 +663,9 @@ function reportRange(isThreeMonths) {
   if (!date) throw new Error("Pilih tanggal laporan terlebih dahulu.");
   return {start:date,end:date,label:date};
 }
-function prepareReport(isThreeMonths) {
+function prepareReport(isThreeMonths, sourceData = historyData) {
   const range = reportRange(isThreeMonths);
-  const orders = getPaidReportOrders(range.start,range.end);
+  const orders = getPaidReportOrders(range.start,range.end,sourceData);
   if (!orders.length) throw new Error("Tidak ada transaksi LUNAS pada periode yang dipilih.");
   return {range,orders,rows:reportRows(orders),summary:reportSummary(orders)};
 }
@@ -686,11 +686,18 @@ function exportReportExcel(isThreeMonths) {
     message.style.color="#a32626"; message.textContent=error.message;
   }
 }
-function exportReportPdf(isThreeMonths) {
+async function exportReportPdf(isThreeMonths) {
   const message = document.getElementById("report-message");
+  const button = document.getElementById(isThreeMonths ? "export-3m-pdf" : "export-day-pdf");
+  button.disabled = true;
+  message.style.color="#76685f";
+  message.textContent="Memuat ulang transaksi sebelum membuat PDF...";
   try {
     if (!window.jspdf || !window.jspdf.jsPDF) throw new Error("Library PDF belum termuat. Periksa koneksi internet lalu muat ulang halaman.");
-    const report = prepareReport(isThreeMonths);
+    // Ambil data terbaru langsung dari database agar PDF tidak memakai riwayat yang masih tersimpan/stale di layar.
+    const freshData = await rpc("cashier_get_history", {p_token: cashierToken, p_days: 93});
+    if (!Array.isArray(freshData)) throw new Error("Format data riwayat tidak sesuai.");
+    const report = prepareReport(isThreeMonths, freshData);
     const doc = new window.jspdf.jsPDF({orientation:"landscape",unit:"mm",format:"a4"});
     doc.setFontSize(14);
     doc.text("IMOM'S KITCHEN - LAPORAN TRANSAKSI LUNAS",14,14);
@@ -701,23 +708,31 @@ function exportReportPdf(isThreeMonths) {
       head:[Object.keys(report.rows[0])],
       body:report.rows.map(row=>Object.values(row).map(value=>String(value))),
       styles:{fontSize:7,cellPadding:2,overflow:"linebreak"},
-      headStyles:{fillColor:[118,45,29]}
+      headStyles:{fillColor:[118,45,29]},
+      showHead:"everyPage",
+      pageBreak:"auto",
+      rowPageBreak:"avoid",
+      margin:{top:12,bottom:12,left:10,right:10}
     });
-    let y = doc.lastAutoTable.finalY + 10;
-    if (y > 180) { doc.addPage(); y=15; }
-    doc.setFontSize(11); doc.text("Rekap Harian",14,y);
+    doc.addPage("a4","landscape");
+    doc.setFontSize(11);
+    doc.text("Rekap Harian",14,15);
     doc.autoTable({
-      startY:y+4,
+      startY:20,
       head:[Object.keys(report.summary[0])],
       body:report.summary.map(row=>[row.Tanggal,String(row["Jumlah Pesanan LUNAS"]),rupiah(row["Total Pendapatan"])]),
       styles:{fontSize:8,cellPadding:2},
-      headStyles:{fillColor:[118,45,29]}
+      headStyles:{fillColor:[118,45,29]},
+      showHead:"everyPage",
+      margin:{top:12,bottom:12,left:14,right:14}
     });
     doc.save("Laporan_LUNAS_" + report.range.label + ".pdf");
     message.style.color="#287a3b";
-    message.textContent="File PDF berhasil dibuat. Total " + report.orders.length + " pesanan LUNAS.";
+    message.textContent="File PDF berhasil dibuat dari data terbaru. Total " + report.orders.length + " pesanan LUNAS.";
   } catch(error) {
     message.style.color="#a32626"; message.textContent=error.message;
+  } finally {
+    button.disabled = false;
   }
 }
 document.getElementById("report-date").value = localDateKey(new Date());
