@@ -98,6 +98,21 @@ footer{text-align:center;padding:25px;color:#765d50;font-size:12px}
       <div class="panel">
         <div class="topline"><div><h2 id="history-title">Riwayat Hari Ini</h2><div class="muted">Transaksi hari ini dan kalender riwayat 3 bulan terakhir.</div></div><button class="secondary" id="history-refresh" type="button">Muat ulang</button></div>
         <p id="history-message" class="message" role="alert"></p>
+        <div class="panel" style="background:#fff8ef;border:1px solid #f0e2d5;margin:12px 0">
+          <h3 style="margin:0 0 8px;color:#762d1d">Download Laporan Transaksi LUNAS</h3>
+          <label for="report-date">Laporan per tanggal</label>
+          <input id="report-date" type="date" style="letter-spacing:normal;font-size:16px">
+          <div class="actions">
+            <button class="success" id="export-day-xlsx" type="button">Excel tanggal ini</button>
+            <button class="primary" id="export-day-pdf" type="button">PDF tanggal ini</button>
+          </div>
+          <div class="actions" style="margin-top:14px">
+            <button class="success" id="export-3m-xlsx" type="button">Excel 3 bulan</button>
+            <button class="primary" id="export-3m-pdf" type="button">PDF 3 bulan</button>
+          </div>
+          <div class="muted" style="margin-top:8px">Hanya transaksi berstatus LUNAS yang dimasukkan. Laporan memakai tanggal pemesanan karena data tanggal pembayaran (paid_at) belum tersedia pada data riwayat yang dikirim ke halaman kasir.</div>
+          <p id="report-message" class="message" role="status"></p>
+        </div>
         <div id="history-summary" class="muted"></div>
         <div class="calendar-panel">
           <div class="calendar-head">
@@ -132,6 +147,9 @@ footer{text-align:center;padding:25px;color:#765d50;font-size:12px}
 <footer>IMOM'S KITCHEN by Bundil's Corner</footer>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js"></script>
 <script>
 "use strict";
 
@@ -583,6 +601,127 @@ async function loadHistory() {
     loadingHistory = false;
   }
 }
+
+// Laporan transaksi lunas: satu baris untuk setiap item menu.
+function reportDateKey(order) {
+  const date = new Date(order.created_at);
+  return Number.isNaN(date.getTime()) ? "" : localDateKey(date);
+}
+function getPaidReportOrders(startKey, endKey) {
+  return historyData.filter(order => {
+    const key = reportDateKey(order);
+    return String(order.payment_status || "").toLowerCase() === "lunas" &&
+      key >= startKey && key <= endKey;
+  }).sort((a,b) => new Date(a.created_at) - new Date(b.created_at));
+}
+function reportRows(orders) {
+  const rows = [];
+  orders.forEach(order => {
+    const items = Array.isArray(order.items) ? order.items : [];
+    items.forEach(item => {
+      const qty = Number(item.quantity || 0);
+      const subtotal = Number(item.line_total || 0);
+      rows.push({
+        Tanggal: reportDateKey(order),
+        "No. Pesanan": order.order_number,
+        "Waktu Pesanan": new Date(order.created_at).toLocaleString("id-ID"),
+        Meja: order.table_number ?? "-",
+        Menu: item.product_name || "Item",
+        Qty: qty,
+        "Harga Satuan": qty ? Math.round(subtotal / qty) : 0,
+        Subtotal: subtotal,
+        "Total Pesanan": Number(order.total || 0),
+        "Metode Pembayaran": (order.payment_method === "tunai" || order.payment_method === "cash") ? "Tunai" : "QRIS",
+        "Status Pembayaran": String(order.payment_status || "").toUpperCase()
+      });
+    });
+  });
+  return rows;
+}
+function reportSummary(orders) {
+  const map = new Map();
+  orders.forEach(order => {
+    const key = reportDateKey(order);
+    if (!map.has(key)) map.set(key,{Tanggal:key,"Jumlah Pesanan LUNAS":0,"Total Pendapatan":0});
+    const item = map.get(key);
+    item["Jumlah Pesanan LUNAS"] += 1;
+    item["Total Pendapatan"] += Number(order.total || 0);
+  });
+  return Array.from(map.values()).sort((a,b)=>a.Tanggal.localeCompare(b.Tanggal));
+}
+function reportRange(isThreeMonths) {
+  if (isThreeMonths) {
+    const today = new Date();
+    const start = new Date(today.getFullYear(),today.getMonth()-2,1);
+    return {start:localDateKey(start),end:localDateKey(today),label:"3_bulan"};
+  }
+  const date = document.getElementById("report-date").value;
+  if (!date) throw new Error("Pilih tanggal laporan terlebih dahulu.");
+  return {start:date,end:date,label:date};
+}
+function prepareReport(isThreeMonths) {
+  const range = reportRange(isThreeMonths);
+  const orders = getPaidReportOrders(range.start,range.end);
+  if (!orders.length) throw new Error("Tidak ada transaksi LUNAS pada periode yang dipilih.");
+  return {range,orders,rows:reportRows(orders),summary:reportSummary(orders)};
+}
+function exportReportExcel(isThreeMonths) {
+  const message = document.getElementById("report-message");
+  try {
+    if (!window.XLSX) throw new Error("Library Excel belum termuat. Periksa koneksi internet lalu muat ulang halaman.");
+    const report = prepareReport(isThreeMonths);
+    const wb = XLSX.utils.book_new();
+    const detail = XLSX.utils.json_to_sheet(report.rows);
+    const recap = XLSX.utils.json_to_sheet(report.summary);
+    XLSX.utils.book_append_sheet(wb,detail,"Detail Transaksi");
+    XLSX.utils.book_append_sheet(wb,recap,"Rekap Harian");
+    XLSX.writeFile(wb,"Laporan_LUNAS_" + report.range.label + ".xlsx");
+    message.style.color="#287a3b";
+    message.textContent="File Excel berhasil dibuat. Total " + report.orders.length + " pesanan LUNAS.";
+  } catch(error) {
+    message.style.color="#a32626"; message.textContent=error.message;
+  }
+}
+function exportReportPdf(isThreeMonths) {
+  const message = document.getElementById("report-message");
+  try {
+    if (!window.jspdf || !window.jspdf.jsPDF) throw new Error("Library PDF belum termuat. Periksa koneksi internet lalu muat ulang halaman.");
+    const report = prepareReport(isThreeMonths);
+    const doc = new window.jspdf.jsPDF({orientation:"landscape",unit:"mm",format:"a4"});
+    doc.setFontSize(14);
+    doc.text("IMOM'S KITCHEN - LAPORAN TRANSAKSI LUNAS",14,14);
+    doc.setFontSize(9);
+    doc.text("Periode: " + report.range.start + " s.d. " + report.range.end,14,20);
+    doc.autoTable({
+      startY:25,
+      head:[Object.keys(report.rows[0])],
+      body:report.rows.map(row=>Object.values(row).map(value=>String(value))),
+      styles:{fontSize:7,cellPadding:2,overflow:"linebreak"},
+      headStyles:{fillColor:[118,45,29]}
+    });
+    let y = doc.lastAutoTable.finalY + 10;
+    if (y > 180) { doc.addPage(); y=15; }
+    doc.setFontSize(11); doc.text("Rekap Harian",14,y);
+    doc.autoTable({
+      startY:y+4,
+      head:[Object.keys(report.summary[0])],
+      body:report.summary.map(row=>[row.Tanggal,String(row["Jumlah Pesanan LUNAS"]),rupiah(row["Total Pendapatan"])]),
+      styles:{fontSize:8,cellPadding:2},
+      headStyles:{fillColor:[118,45,29]}
+    });
+    doc.save("Laporan_LUNAS_" + report.range.label + ".pdf");
+    message.style.color="#287a3b";
+    message.textContent="File PDF berhasil dibuat. Total " + report.orders.length + " pesanan LUNAS.";
+  } catch(error) {
+    message.style.color="#a32626"; message.textContent=error.message;
+  }
+}
+document.getElementById("report-date").value = localDateKey(new Date());
+document.getElementById("export-day-xlsx").addEventListener("click",()=>exportReportExcel(false));
+document.getElementById("export-day-pdf").addEventListener("click",()=>exportReportPdf(false));
+document.getElementById("export-3m-xlsx").addEventListener("click",()=>exportReportExcel(true));
+document.getElementById("export-3m-pdf").addEventListener("click",()=>exportReportPdf(true));
+
 document.getElementById("history-refresh").addEventListener("click", loadHistory);
 document.getElementById("month-prev").addEventListener("click", () => {
   calendarMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth()-1, 1);
