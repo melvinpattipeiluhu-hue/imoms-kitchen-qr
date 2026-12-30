@@ -42,6 +42,20 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .empty{text-align:center;padding:30px;color:#76685f}
 #orders{margin-top:10px}
+.sales-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:16px 0}
+.sales-card{background:#fff8ef;border:1px solid #f0e2d5;border-radius:10px;padding:13px;min-width:0}
+.sales-card strong{display:block;color:#762d1d;font-size:clamp(17px,4vw,23px);margin:9px 0;overflow-wrap:anywhere}
+.sales-card span{font-size:12px;color:#76685f}
+.sales-section{border-top:1px solid #eee;padding-top:14px;margin-top:18px}
+.sales-section h3{color:#762d1d;margin:0 0 12px;font-size:17px}
+.sales-chart{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px;align-items:end;min-height:150px}
+.sales-bar-wrap{display:flex;flex-direction:column;align-items:center;justify-content:end;gap:5px;min-width:0}
+.sales-bar-value{font-size:10px;color:#76685f;text-align:center;overflow-wrap:anywhere}
+.sales-bar{width:100%;max-width:34px;min-height:3px;background:#287a3b;border-radius:5px 5px 0 0}
+.sales-bar-label{font-size:10px;color:#76685f}
+.sales-menu-row{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid #f1eee9}
+.sales-menu-row strong{color:#762d1d}
+@media(max-width:520px){.sales-cards{grid-template-columns:1fr}.sales-card{padding:11px}.sales-chart{gap:3px}}
 footer{text-align:center;padding:25px;color:#765d50;font-size:12px}
 
 .calendar-panel{margin:16px 0;padding:13px;background:#fff8ef;border:1px solid #f0e2d5;border-radius:12px}
@@ -90,10 +104,34 @@ footer{text-align:center;padding:25px;color:#765d50;font-size:12px}
     <p id="dashboard-message" class="message" role="alert"></p>
     <nav class="tabs" aria-label="Menu kasir">
       <button class="secondary tab-active" type="button" data-tab="active">Pesanan Masuk</button>
+      <button class="secondary" type="button" data-tab="sales">Dashboard Penjualan</button>
       <button class="secondary" type="button" data-tab="history">Riwayat Hari Ini</button>
       <button class="secondary" type="button" data-tab="pin">Ganti PIN</button>
     </nav>
     <section id="active-panel" class="tab-panel active"><div id="orders"><div class="panel empty">Memuat pesanan...</div></div></section>
+    <section id="sales-panel" class="tab-panel">
+      <div class="panel">
+        <div class="topline">
+          <div><h2 style="margin-bottom:4px">Dashboard Omzet & Penjualan</h2><div class="muted">Ringkasan berdasarkan transaksi yang sudah berstatus LUNAS.</div></div>
+          <button class="secondary" id="sales-refresh" type="button">Muat ulang</button>
+        </div>
+        <p id="sales-message" class="message" role="status"></p>
+        <div class="sales-cards">
+          <div class="sales-card"><div class="muted">Omzet hari ini</div><strong id="sales-today-revenue">Rp 0</strong><span id="sales-today-count">0 pesanan LUNAS</span></div>
+          <div class="sales-card"><div class="muted">Omzet bulan ini</div><strong id="sales-month-revenue">Rp 0</strong><span id="sales-month-count">0 pesanan LUNAS</span></div>
+          <div class="sales-card"><div class="muted">Total omzet 3 bulan</div><strong id="sales-period-revenue">Rp 0</strong><span id="sales-period-count">0 pesanan LUNAS</span></div>
+        </div>
+        <div class="sales-section">
+          <h3>Penjualan 7 hari terakhir</h3>
+          <div id="sales-chart" class="sales-chart"><div class="empty">Memuat grafik...</div></div>
+        </div>
+        <div class="sales-section">
+          <h3>5 menu terlaris bulan ini</h3>
+          <div id="sales-top-menu"><div class="empty">Memuat data menu...</div></div>
+        </div>
+        <div class="muted">Catatan: omzet dihitung dari total pesanan berstatus LUNAS berdasarkan tanggal pembayaran (paid_at). Data yang ditampilkan mengikuti riwayat maksimal 3 bulan terakhir.</div>
+      </div>
+    </section>
     <section id="history-panel" class="tab-panel">
       <div class="panel">
         <div class="topline"><div><h2 id="history-title">Riwayat Hari Ini</h2><div class="muted">Transaksi hari ini dan kalender riwayat 3 bulan terakhir.</div></div><button class="secondary" id="history-refresh" type="button">Muat ulang</button></div>
@@ -406,10 +444,10 @@ function openTab(name) {
     button.classList.toggle("tab-active", selected);
     button.setAttribute("aria-selected", selected ? "true" : "false");
   });
-  ["active", "history", "pin"].forEach(tab => {
+  ["active", "sales", "history", "pin"].forEach(tab => {
     document.getElementById(tab + "-panel").classList.toggle("active", tab === name);
   });
-  if (name === "history") loadHistory();
+  if (name === "history" || name === "sales") loadHistory();
 }
 tabButtons.forEach(button => button.addEventListener("click", () => openTab(button.dataset.tab)));
 
@@ -428,6 +466,61 @@ function localDateKey(date) {
 function orderDateKey(order) {
   const date = new Date(order.created_at);
   return Number.isNaN(date.getTime()) ? "" : localDateKey(date);
+}
+function paymentDateKey(order) {
+  const date = new Date(order.paid_at || order.created_at);
+  return Number.isNaN(date.getTime()) ? "" : localDateKey(date);
+}
+function renderSalesDashboard() {
+  const paid = historyData.filter(order => String(order.payment_status || "").toLowerCase() === "lunas");
+  const today = localDateKey(new Date());
+  const month = today.slice(0,7);
+  const todayOrders = paid.filter(order => paymentDateKey(order) === today);
+  const monthOrders = paid.filter(order => paymentDateKey(order).startsWith(month));
+  const sum = list => list.reduce((total, order) => total + Number(order.total || 0), 0);
+  document.getElementById("sales-today-revenue").textContent = rupiah(sum(todayOrders));
+  document.getElementById("sales-today-count").textContent = todayOrders.length + " pesanan LUNAS";
+  document.getElementById("sales-month-revenue").textContent = rupiah(sum(monthOrders));
+  document.getElementById("sales-month-count").textContent = monthOrders.length + " pesanan LUNAS";
+  document.getElementById("sales-period-revenue").textContent = rupiah(sum(paid));
+  document.getElementById("sales-period-count").textContent = paid.length + " pesanan LUNAS";
+
+  const chart = document.getElementById("sales-chart");
+  chart.replaceChildren();
+  const days = [];
+  for (let offset=6; offset>=0; offset--) {
+    const date = new Date(); date.setDate(date.getDate()-offset);
+    const key = localDateKey(date);
+    const orders = paid.filter(order => paymentDateKey(order) === key);
+    days.push({date,key,total:sum(orders)});
+  }
+  const max = Math.max(1,...days.map(day=>day.total));
+  days.forEach(day => {
+    const wrap = document.createElement("div"); wrap.className = "sales-bar-wrap";
+    addText(wrap,"div","sales-bar-value",day.total ? rupiah(day.total) : "—");
+    const bar = document.createElement("div"); bar.className = "sales-bar";
+    bar.style.height = Math.max(3,Math.round(day.total/max*92)) + "px";
+    bar.title = day.key + " · " + rupiah(day.total);
+    wrap.appendChild(bar);
+    addText(wrap,"div","sales-bar-label",day.date.toLocaleDateString("id-ID",{day:"2-digit",month:"short"}));
+    chart.appendChild(wrap);
+  });
+
+  const menuTotals = new Map();
+  monthOrders.forEach(order => (Array.isArray(order.items)?order.items:[]).forEach(item => {
+    const name = item.product_name || "Item";
+    menuTotals.set(name,(menuTotals.get(name)||0)+Number(item.quantity||0));
+  }));
+  const top = Array.from(menuTotals.entries()).sort((a,b)=>b[1]-a[1]).slice(0,5);
+  const topBox = document.getElementById("sales-top-menu");
+  topBox.replaceChildren();
+  if (!top.length) addText(topBox,"div","empty","Belum ada penjualan LUNAS bulan ini.");
+  else top.forEach(([name,qty],index) => {
+    const row=document.createElement("div"); row.className="sales-menu-row";
+    addText(row,"span","",""+(index+1)+". "+name);
+    addText(row,"strong","",qty+" terjual");
+    topBox.appendChild(row);
+  });
 }
 function monthKey(date) {
   return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}`;
@@ -593,7 +686,10 @@ async function loadHistory() {
     );
     renderCalendar();
     renderHistoryForSelectedDate();
+    renderSalesDashboard();
+    document.getElementById("sales-message").textContent = "";
   } catch (error) {
+    document.getElementById("sales-message").textContent = "Dashboard belum dapat dimuat: " + error.message;
     box.replaceChildren();
     addText(box, "div", "empty", "Riwayat belum dapat dimuat.");
     message.textContent = "Gagal memuat riwayat: " + error.message;
@@ -742,6 +838,7 @@ document.getElementById("export-3m-xlsx").addEventListener("click",()=>exportRep
 document.getElementById("export-3m-pdf").addEventListener("click",()=>exportReportPdf(true));
 
 document.getElementById("history-refresh").addEventListener("click", loadHistory);
+document.getElementById("sales-refresh").addEventListener("click", loadHistory);
 document.getElementById("month-prev").addEventListener("click", () => {
   calendarMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth()-1, 1);
   renderCalendar();
